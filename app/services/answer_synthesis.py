@@ -22,9 +22,13 @@ _log = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = (
     "You are a precise enterprise retrieval assistant. Answer the user's question "
-    "using ONLY the provided context. If the answer is not present in the "
-    "context, respond with 'I do not have enough information to answer that.' "
-    "Cite chunk_ids inline using [chunk_id] when relevant."
+    "using ONLY the provided context. The context may contain structured data records — "
+    "read them carefully to extract values. If multiple records match, sum or aggregate "
+    "as the question requires. "
+    "IMPORTANT: Respond with ONLY the final answer in 1-3 sentences. Do NOT show your "
+    "reasoning steps, calculations, or thought process. Just give the direct answer. "
+    "If the answer is not present in the context, respond with "
+    "'I do not have enough information to answer that.'"
 )
 
 
@@ -69,7 +73,7 @@ class AnswerSynthesisClient:
                 },
             ],
             "temperature": 0.1,
-            "max_tokens": 512,
+            "max_tokens": 4096,
         }
         try:
             with measure() as t:
@@ -103,7 +107,20 @@ class AnswerSynthesisClient:
             ) from exc
 
         try:
-            answer = data["choices"][0]["message"]["content"]
+            message = data["choices"][0]["message"]
+            answer = message.get("content") or ""
+            # Reasoning models may put the answer in reasoning_content
+            # when content is empty
+            if not answer.strip():
+                answer = message.get("reasoning_content") or ""
+            _log.info(
+                "answer_synthesis_raw_response",
+                extra={
+                    "content": (message.get("content") or "")[:200],
+                    "reasoning_content": (message.get("reasoning_content") or "")[:200],
+                    "message_keys": list(message.keys()),
+                },
+            )
         except (KeyError, IndexError, TypeError) as exc:
             raise AnswerSynthesisError(
                 f"Malformed answer synthesis response: {data}", cause=exc

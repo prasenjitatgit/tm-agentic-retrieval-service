@@ -122,7 +122,22 @@ class EmbeddingClient:
         if not isinstance(embedding, list):
             raise EmbeddingError(f"Embedding is not a list: {type(embedding)}")
 
-        return [float(v) for v in embedding]
+        result = [float(v) for v in embedding]
+
+        # Truncate to configured dimension if the model returns more
+        # (e.g. Matryoshka models may return 2048 for input_type=query
+        # while the DB stores 1024-dim vectors from ingestion).
+        if len(result) > settings.embedding_dim:
+            _log.info(
+                "embedding_truncated",
+                extra={
+                    "original_dim": len(result),
+                    "truncated_to": settings.embedding_dim,
+                },
+            )
+            result = result[: settings.embedding_dim]
+
+        return result
 
     def close(self) -> None:
         if self._owns_client and self._http is not None:
